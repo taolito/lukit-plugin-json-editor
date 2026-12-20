@@ -12,7 +12,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, "manifest.json"),
 const releaseDir = path.join(rootDir, "release");
 fs.mkdirSync(releaseDir, { recursive: true });
 
-const zipName = `lukit-plugin-${manifest.id}-v${manifest.version}.zip`;
+const zipName = `${manifest.id}-v${manifest.version}.zip`;
 const zipPath = path.join(releaseDir, zipName);
 
 const entries = [
