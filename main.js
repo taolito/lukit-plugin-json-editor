@@ -8,7 +8,6 @@
   const DEFAULT_SETTINGS = {
     indent: 4,
     wordWrap: false,
-    showOutputDrawer: true,
     autoSortOnFormat: false,
   };
 
@@ -587,31 +586,64 @@
   }
 
   function evaluateJSONPath(root, pathExpr) {
-    const expr = pathExpr.trim();
-    if (!expr.startsWith("$")) return { ok: false };
+    const raw = (pathExpr || "").trim();
+    if (!raw) return { ok: false };
+    let expr = raw;
     if (expr === "$") return { ok: true, value: root };
+    if (!expr.startsWith("$")) {
+      if (expr.startsWith(".") || expr.startsWith("[")) expr = "$" + expr;
+      else expr = "$." + expr;
+    }
 
     const tokens = [];
-    const re = /\.([A-Za-z0-9_$\u4e00-\u9fa5\-]+)|\[(\d+)\]|\[['"]([^'"]+)['"]\]/g;
+    const re = /\.([A-Za-z0-9_$\u4e00-\u9fa5\-]+)|\[(\*|\d+)\]|\[['"]([^'"]+)['"]\]/g;
     let match;
     let lastIndex = 1;
     while ((match = re.exec(expr)) !== null) {
       if (match.index !== lastIndex) return { ok: false, error: "路径语法无效" };
       lastIndex = re.lastIndex;
-      if (match[1] !== undefined) tokens.push(match[1]);
-      else if (match[2] !== undefined) tokens.push(Number(match[2]));
-      else if (match[3] !== undefined) tokens.push(match[3]);
+      if (match[1] !== undefined) tokens.push({ type: "key", value: match[1] });
+      else if (match[2] === "*") tokens.push({ type: "wildcard" });
+      else if (match[2] !== undefined) tokens.push({ type: "index", value: Number(match[2]) });
+      else if (match[3] !== undefined) tokens.push({ type: "key", value: match[3] });
     }
-    if (lastIndex !== expr.length) return { ok: false, error: "路径未完整匹配" };
+    if (lastIndex !== expr.length || tokens.length === 0) {
+      return { ok: false, error: "路径未完整匹配" };
+    }
 
-    let cur = root;
-    for (const tok of tokens) {
-      if (cur === null || cur === undefined || typeof cur !== "object" || !(tok in cur)) {
-        return { ok: false, error: "未找到节点: " + expr };
+    function step(cur, idx) {
+      if (idx >= tokens.length) return { ok: true, value: cur };
+      const tok = tokens[idx];
+      if (cur === null || cur === undefined || typeof cur !== "object") {
+        return { ok: false };
       }
-      cur = cur[tok];
+      if (tok.type === "wildcard") {
+        if (!Array.isArray(cur)) return { ok: false };
+        const results = [];
+        for (const item of cur) {
+          const r = step(item, idx + 1);
+          if (r.ok) results.push(r.value);
+        }
+        return results.length > 0 ? { ok: true, value: results } : { ok: false };
+      }
+      if (tok.type === "index") {
+        if (!Array.isArray(cur) || tok.value < 0 || tok.value >= cur.length) return { ok: false };
+        return step(cur[tok.value], idx + 1);
+      }
+      if (Array.isArray(cur)) {
+        if (/^\d+$/.test(tok.value)) {
+          const n = Number(tok.value);
+          if (n >= 0 && n < cur.length) return step(cur[n], idx + 1);
+        }
+        return { ok: false };
+      }
+      if (!Object.prototype.hasOwnProperty.call(cur, tok.value)) return { ok: false };
+      return step(cur[tok.value], idx + 1);
     }
-    return { ok: true, value: cur };
+
+    const res = step(root, 0);
+    if (!res.ok) return { ok: false, error: "未找到节点: " + raw };
+    return res;
   }
 
   async function writeClipboard(text) {
@@ -665,7 +697,6 @@
     return {
       indent: raw.indent === 2 || raw.indent === 4 || raw.indent === "\t" ? raw.indent : 4,
       wordWrap: Boolean(raw.wordWrap),
-      showOutputDrawer: raw.showOutputDrawer !== undefined ? Boolean(raw.showOutputDrawer) : true,
       autoSortOnFormat: Boolean(raw.autoSortOnFormat),
     };
   }
@@ -691,12 +722,11 @@
     settingsOpen: false,
     indent: initialSettings.indent,
     wordWrap: initialSettings.wordWrap,
-    showOutputDrawer: initialSettings.showOutputDrawer,
     autoSortOnFormat: initialSettings.autoSortOnFormat,
     searchQuery: "",
     selectedPath: "$",
     selectedValue: null,
-    lastOutputText: "",
+    lastLoadedHostPayload: "",
     collapsedPaths: new Set(),
     foldRanges: new Map(),
     foldedLines: new Set(),
@@ -710,7 +740,6 @@
         const merged = normalizeSettings(data);
         state.indent = merged.indent;
         state.wordWrap = merged.wordWrap;
-        state.showOutputDrawer = merged.showOutputDrawer;
         state.autoSortOnFormat = merged.autoSortOnFormat;
         syncSettingsUI();
       }
@@ -721,7 +750,6 @@
     const payload = {
       indent: state.indent,
       wordWrap: state.wordWrap,
-      showOutputDrawer: state.showOutputDrawer,
       autoSortOnFormat: state.autoSortOnFormat,
     };
     try {
@@ -745,8 +773,6 @@
     indentBtns: document.querySelectorAll(".indent-opt"),
     toggleWordWrap: document.getElementById("toggleWordWrap"),
     lblWrapToggle: document.getElementById("lblWrapToggle"),
-    toggleShowDrawer: document.getElementById("toggleShowDrawer"),
-    lblDrawerToggle: document.getElementById("lblDrawerToggle"),
     toggleAutoSort: document.getElementById("toggleAutoSort"),
     lblSortToggle: document.getElementById("lblSortToggle"),
     btnFormat: document.getElementById("btnFormat"),
@@ -783,12 +809,6 @@
     btnCopyNode: document.getElementById("btnCopyNode"),
     btnExpandAll: document.getElementById("btnExpandAll"),
     btnCollapseAll: document.getElementById("btnCollapseAll"),
-    outputDrawer: document.getElementById("outputDrawer"),
-    outputDrawerTitle: document.getElementById("outputDrawerTitle"),
-    outputDrawerCode: document.getElementById("outputDrawerCode"),
-    btnApplyOutput: document.getElementById("btnApplyOutput"),
-    btnRecopyOutput: document.getElementById("btnRecopyOutput"),
-    btnCloseOutput: document.getElementById("btnCloseOutput"),
     statusPill: document.getElementById("statusPill"),
     featureTags: document.getElementById("featureTags"),
     statIndentBtn: document.getElementById("statIndentBtn"),
@@ -838,8 +858,6 @@
     el.toggleWordWrap.setAttribute("aria-checked", String(state.wordWrap));
     el.lblWrapToggle.textContent = state.wordWrap ? "开" : "关";
 
-    el.toggleShowDrawer.setAttribute("aria-checked", String(state.showOutputDrawer));
-    el.lblDrawerToggle.textContent = state.showOutputDrawer ? "开" : "关";
 
     el.toggleAutoSort.setAttribute("aria-checked", String(state.autoSortOnFormat));
     el.lblSortToggle.textContent = state.autoSortOnFormat ? "开" : "关";
@@ -1120,31 +1138,39 @@
       el.queryBanner.classList.remove("visible");
       return;
     }
-    if (q.startsWith("$")) {
-      const res = evaluateJSONPath(state.parsedValue, q);
+    const isExplicitPath = q.startsWith("$") || q.startsWith(".") || q.startsWith("[");
+    const pathRes = evaluateJSONPath(state.parsedValue, q);
+    if (pathRes.ok) {
       el.queryBanner.classList.add("visible");
-      if (res.ok) {
-        el.queryBadge.textContent = "JSONPath 命中";
-        lastQueryExtractedText =
-          typeof res.value === "string" ? res.value : JSON.stringify(res.value, null, state.indent);
-        el.queryPreview.textContent =
-          typeof res.value === "string" ? '"' + res.value + '"' : JSON.stringify(res.value);
-        el.btnCopyQueryResult.style.display = "inline-flex";
-      } else {
-        el.queryBadge.textContent = "JSONPath";
-        el.queryPreview.textContent = res.error || "未命中路径";
-        el.btnCopyQueryResult.style.display = "none";
-        lastQueryExtractedText = "";
-      }
-    } else {
-      const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const matches = state.rawText.match(new RegExp(escaped, "gi"));
-      const count = matches ? matches.length : 0;
-      el.queryBanner.classList.add("visible");
-      el.queryBadge.textContent = "关键词检索";
-      el.queryPreview.textContent = count > 0 ? '找到 ' + count + ' 处匹配 "' + q + '"' : '未找到包含 "' + q + '" 的内容';
-      el.btnCopyQueryResult.style.display = "none";
+      el.queryBadge.textContent = "路径命中";
+      lastQueryExtractedText =
+        typeof pathRes.value === "string"
+          ? pathRes.value
+          : JSON.stringify(pathRes.value, null, state.indent);
+      el.queryPreview.textContent =
+        typeof pathRes.value === "string"
+          ? '"' + pathRes.value + '"'
+          : JSON.stringify(pathRes.value);
+      el.btnCopyQueryResult.style.display = "inline-flex";
+      return;
     }
+    if (isExplicitPath) {
+      el.queryBanner.classList.add("visible");
+      el.queryBadge.textContent = "路径查询";
+      el.queryPreview.textContent = pathRes.error || "未命中路径";
+      el.btnCopyQueryResult.style.display = "none";
+      lastQueryExtractedText = "";
+      return;
+    }
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const matches = state.rawText.match(new RegExp(escaped, "gi"));
+    const count = matches ? matches.length : 0;
+    el.queryBanner.classList.add("visible");
+    el.queryBadge.textContent = "关键词检索";
+    el.queryPreview.textContent =
+      count > 0 ? '找到 ' + count + ' 处匹配 "' + q + '"' : '未找到包含 "' + q + '" 的内容';
+    el.btnCopyQueryResult.style.display = "none";
+    lastQueryExtractedText = "";
   }
 
   function renderStatusBar() {
@@ -1203,13 +1229,6 @@
     parseAndUpdate();
   }
 
-  function showOutputDrawer(title, content) {
-    state.lastOutputText = content;
-    if (!state.showOutputDrawer) return;
-    el.outputDrawerTitle.textContent = title;
-    el.outputDrawerCode.textContent = content;
-    el.outputDrawer.classList.add("visible");
-  }
 
   /* ------------------------------------------------------------
    * 8. Core Actions
@@ -1236,7 +1255,6 @@
     const pct = origB > 0 ? Math.max(0, Math.round((1 - minB / origB) * 100)) : 0;
     flashButtonCopied(el.btnMinifyCopy, "已压缩复制");
     showToast("已压缩并复制 · " + formatBytes(minB) + (pct > 0 ? "（节省 " + pct + "%）" : ""));
-    showOutputDrawer("压缩结果（已复制，编辑区原内容与注释已保留）", minified);
   }
 
   async function doEscapeCopy() {
@@ -1248,7 +1266,6 @@
     await writeClipboard(escaped);
     flashButtonCopied(el.btnEscapeCopy, "已转义复制");
     showToast("已转义并复制（共 " + escaped.length + " 字符）");
-    showOutputDrawer("转义字符串结果（已复制，可直接贴入代码字符串）", escaped);
   }
 
   function doUnescape() {
@@ -1338,21 +1355,51 @@
     const t = text.trim();
     if (t.length < 2) return false;
     if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) return true;
+    if ((t.startsWith("//") || t.startsWith("/*")) && (t.includes("{") || t.includes("["))) return true;
     if (t.startsWith('"{\\"') && t.endsWith('"')) return true;
+    if (t.startsWith('"[') && t.endsWith('"') && t.includes('\\"')) return true;
     return false;
+  }
+
+  function requestClearHostInput() {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "lukit:set-input", value: "" }, "*");
+      }
+    } catch (_) {}
   }
 
   function handleHostInput(rawValue) {
     const val = typeof rawValue === "string" ? rawValue : "";
     if (!val.trim()) {
       state.searchQuery = "";
-      renderAll();
+      renderCodeView();
+      if (state.viewMode === "tree") renderTreeView();
+      renderQueryBanner();
       return;
     }
     if (looksLikeJsonPayload(val)) {
+      if (val === state.lastLoadedHostPayload) return;
+      state.lastLoadedHostPayload = val;
       if (state.settingsOpen) setSettingsOpen(false);
       state.searchQuery = "";
-      setEditorText(val);
+      let formatted = val;
+      let didFormat = false;
+      try {
+        let parsed = parseJSON5(val.trim()).value;
+        if (typeof parsed === "string") {
+          const inner = parseJSON5(parsed.trim()).value;
+          if (inner && typeof inner === "object") parsed = inner;
+        }
+        const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsed) : parsed;
+        formatted = JSON.stringify(targetVal, null, state.indent);
+        didFormat = true;
+      } catch (_) {}
+      setEditorText(formatted);
+      requestClearHostInput();
+      if (didFormat) {
+        showToast("已从输入框导入并按 " + indentLabel(state.indent) + " 格式化");
+      }
       return;
     }
     if (state.settingsOpen) setSettingsOpen(false);
@@ -1465,12 +1512,6 @@
     syncSettingsUI();
   });
 
-  el.toggleShowDrawer.addEventListener("click", () => {
-    state.showOutputDrawer = !state.showOutputDrawer;
-    if (!state.showOutputDrawer) el.outputDrawer.classList.remove("visible");
-    persistSettings();
-    syncSettingsUI();
-  });
 
   el.toggleAutoSort.addEventListener("click", () => {
     state.autoSortOnFormat = !state.autoSortOnFormat;
@@ -1512,7 +1553,6 @@
   });
   el.actClear.addEventListener("click", () => {
     closePopover();
-    el.outputDrawer.classList.remove("visible");
     setEditorText("");
     el.editorTextarea.focus();
     showToast("已清空编辑器");
@@ -1582,31 +1622,11 @@
     renderTreeView();
   });
 
-  el.btnApplyOutput.addEventListener("click", () => {
-    if (!state.lastOutputText) return;
-    setEditorText(state.lastOutputText);
-    el.outputDrawer.classList.remove("visible");
-    showToast("已替换至编辑区");
-  });
-
-  el.btnRecopyOutput.addEventListener("click", async () => {
-    if (!state.lastOutputText) return;
-    await writeClipboard(state.lastOutputText);
-    showToast("已再次复制到剪贴板");
-  });
-
-  el.btnCloseOutput.addEventListener("click", () => {
-    el.outputDrawer.classList.remove("visible");
-  });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (el.moreMenu.classList.contains("open")) {
         closePopover();
-        return;
-      }
-      if (el.outputDrawer.classList.contains("visible")) {
-        el.outputDrawer.classList.remove("visible");
         return;
       }
       if (state.settingsOpen) {

@@ -801,46 +801,6 @@ html, body {
 }
 
 /* Output Preview Drawer */
-.output-drawer {
-  display: none;
-  flex-direction: column;
-  gap: 6px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--layer-sub);
-  border: 1px solid var(--stroke-soft);
-  flex-shrink: 0;
-}
-.output-drawer.visible { display: flex; }
-.output-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-.output-drawer-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.output-drawer-actions { display: flex; align-items: center; gap: 6px; }
-.output-drawer-code {
-  font-family: var(--font-mono);
-  font-size: 11.8px;
-  color: var(--text-secondary);
-  background: var(--card-bg);
-  border: 1px solid var(--stroke-soft);
-  border-radius: 8px;
-  padding: 7px 10px;
-  max-height: 68px;
-  overflow: auto;
-  word-break: break-all;
-  user-select: all;
-}
 
 /* Bottom Status Bar */
 .status-bar {
