@@ -1,0 +1,17 @@
+{
+  "name": "lukit-plugin-json-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fluent 2 柔雾风格的 Lukit JSON / JSON5 编辑器与序列化插件",
+  "scripts": {
+    "dev": "lukit-plugin dev",
+    "link": "lukit-plugin link",
+    "unlink": "lukit-plugin unlink",
+    "pack": "node scripts/pack.mjs",
+    "sync:sdk": "node -e \"import('node:fs').then(fs => fs.copyFileSync('node_modules/@taolito/lukit-plugin-sdk/lukit-sdk.js', 'lukit-sdk.js'))\""
+  },
+  "dependencies": {
+    "@taolito/lukit-plugin-sdk": "^0.1.2"
+  }
+}

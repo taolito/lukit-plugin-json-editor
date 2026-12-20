@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-resolved-theme="dark" data-material="mica">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Json编辑器</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite">
+    <span class="toast-dot"></span>
+    <span id="toastText">已复制到剪贴板</span>
+  </div>
+
+  <main class="plugin-root" aria-label="Json编辑器">
+    <!-- Main Editor / Tree Panel -->
+    <div id="mainPanel" class="main-panel">
+      <!-- Primary Toolbar -->
+      <div class="plugin-toolbar">
+        <div class="toolbar-group">
+          <div class="segmented" role="tablist" aria-label="视图模式">
+            <button id="tabCode" class="seg-btn subtle active" type="button" role="tab" aria-selected="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              源码
+            </button>
+            <button id="tabTree" class="seg-btn subtle" type="button" role="tab" aria-selected="false">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6M3 12h10M3 18h14"/><circle cx="19" cy="6" r="2"/></svg>
+              树形
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="btnFormat" class="f-btn" type="button" title="美化并格式化为标准 JSON (Ctrl+Shift+F)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M8 12h12M8 18h8"/></svg>
+            格式化
+          </button>
+
+          <button id="btnMinifyCopy" class="f-btn primary" type="button" title="移除注释与空白并压缩复制到剪贴板 (Ctrl+Shift+M)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+            压缩复制
+          </button>
+
+          <button id="btnEscapeCopy" class="f-btn tinted" type="button" title="压缩并转义为字符串字面量后复制 (Ctrl+Shift+E)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/></svg>
+            转义复制
+          </button>
+
+          <button id="btnUnescape" class="f-btn" type="button" title="还原已转义的 JSON 字符串并格式化">
+            去转义
+          </button>
+
+          <!-- More Actions Custom Popover (Zero native <select>) -->
+          <div class="popover-anchor">
+            <button id="btnMore" class="f-btn icon-only" type="button" aria-haspopup="menu" aria-expanded="false" title="更多实用转换">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+            </button>
+            <div id="moreMenu" class="fluent-popover" role="menu">
+              <div class="pop-section-label">实用转换</div>
+              <button class="pop-item" id="actSortKeys" type="button" role="menuitem">
+                <span class="pop-item-left">按键名排序（A → Z）</span>
+                <span class="pop-item-hint">递归</span>
+              </button>
+              <button class="pop-item" id="actToStrict" type="button" role="menuitem">
+                <span class="pop-item-left">移除注释</span>
+                <span class="pop-item-hint">标准 JSON</span>
+              </button>
+              <button class="pop-item" id="actUnicodeDecode" type="button" role="menuitem">
+                <span class="pop-item-left">Unicode 解码为中文</span>
+                <span class="pop-item-hint">\u → 中</span>
+              </button>
+              <button class="pop-item" id="actUnicodeEncode" type="button" role="menuitem">
+                <span class="pop-item-left">中文编码为 Unicode</span>
+                <span class="pop-item-hint">中 → \u</span>
+              </button>
+              <div class="pop-divider"></div>
+              <button class="pop-item" id="actPasteClipboard" type="button" role="menuitem">
+                <span class="pop-item-left">粘贴剪贴板内容</span>
+                <span class="pop-item-hint">Paste</span>
+              </button>
+              <button class="pop-item" id="actClear" type="button" role="menuitem" style="color: var(--err-text);">
+                <span class="pop-item-left">清空编辑器</span>
+                <span class="pop-item-hint">Clear</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Embedded Plugin Settings Entry -->
+          <button id="btnOpenSettings" class="f-btn icon-only" type="button" title="插件设置（缩进格式、换行与行为）">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Search / JSONPath Extraction Banner (driven by Lukit host search bar) -->
+      <div id="queryBanner" class="query-banner">
+        <div class="query-banner-content">
+          <span id="queryBadge" class="query-badge">JSONPath</span>
+          <span id="queryPreview" class="query-result-preview"></span>
+        </div>
+        <button id="btnCopyQueryResult" class="mini-chip-btn active" type="button">复制提取结果</button>
+      </div>
+
+      <!-- Main Workspace Card -->
+      <div class="workspace-card">
+        <!-- Code Editor View -->
+        <div id="codeView" class="code-view">
+          <div id="lineGutter" class="line-gutter" aria-label="行号与代码块折叠"></div>
+          <div id="editorStage" class="editor-stage">
+            <pre id="editorHighlight" class="editor-highlight"></pre>
+            <textarea
+              id="editorTextarea"
+              class="editor-textarea"
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off"
+              placeholder="在此粘贴或输入 JSON / JSON5（支持 // 注释、/* */ 块注释与尾逗号）..."
+              aria-label="JSON / JSON5 编辑区"
+            ></textarea>
+            <div class="editor-floating-bar">
+              <button id="btnFoldToggleAll" class="mini-chip-btn" type="button" title="折叠或展开源码中的嵌套对象与数组">折叠节点</button>
+              <button id="btnToggleWrap" class="mini-chip-btn" type="button" title="切换自动换行">自动换行</button>
+              <button id="btnCopyRaw" class="mini-chip-btn" type="button" title="复制当前编辑器文本">复制</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tree Explorer View -->
+        <div id="treeView" class="tree-view">
+          <div class="tree-subbar">
+            <span id="treeBreadcrumb" class="tree-path-crumb">$</span>
+            <div class="tree-sub-actions">
+              <button id="btnCopyPath" class="mini-chip-btn" type="button">复制路径</button>
+              <button id="btnCopyNode" class="mini-chip-btn" type="button">复制节点</button>
+              <button id="btnExpandAll" class="mini-chip-btn" type="button">展开</button>
+              <button id="btnCollapseAll" class="mini-chip-btn" type="button">折叠</button>
+            </div>
+          </div>
+          <div id="treeScroll" class="tree-scroll"></div>
+        </div>
+
+        <!-- Inline Diagnostic Bar -->
+        <div id="diagnosticBar" class="diagnostic-bar">
+          <div class="diagnostic-msg">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span id="diagnosticText">语法错误</span>
+          </div>
+          <button id="btnJumpError" class="diag-jump-btn" type="button">定位错误</button>
+        </div>
+      </div>
+
+      <!-- Non-destructive Transform Preview Drawer -->
+      <div id="outputDrawer" class="output-drawer">
+        <div class="output-drawer-head">
+          <span class="output-drawer-title">
+            <span id="outputDrawerTitle">压缩结果（已复制，原文注释已保留）</span>
+          </span>
+          <div class="output-drawer-actions">
+            <button id="btnApplyOutput" class="mini-chip-btn" type="button">替换至编辑区</button>
+            <button id="btnRecopyOutput" class="mini-chip-btn active" type="button">再次复制</button>
+            <button id="btnCloseOutput" class="mini-chip-btn" type="button">收起</button>
+          </div>
+        </div>
+        <div id="outputDrawerCode" class="output-drawer-code"></div>
+      </div>
+
+      <!-- Bottom Status Bar -->
+      <footer class="status-bar">
+        <div class="status-left">
+          <span id="statusPill" class="status-pill json5">等待输入</span>
+          <span id="featureTags" class="feature-tags"></span>
+        </div>
+        <div class="status-right">
+          <button id="statIndentBtn" class="stat-link-btn" type="button" title="点击打开插件设置修改缩进">缩进：4 格</button>
+          <span id="statBytes" class="stat-chip">0 B</span>
+          <span id="statNodes" class="stat-chip">0 键</span>
+          <span id="statCursor" class="stat-chip">行 1, 列 1</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Embedded Plugin Settings View (WinUI 3 / Fluent 2 Style) -->
+    <div id="settingsPanel" class="settings-panel" aria-label="Json编辑器插件设置">
+      <div class="settings-top-bar">
+        <div class="settings-title-block">
+          <h2 class="settings-title">插件设置</h2>
+          <p class="settings-subtitle">配置格式化缩进、编辑区显示与复制反馈行为（外观跟随宿主 Lukit）</p>
+        </div>
+        <button id="btnBackFromSettings" class="f-btn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          返回编辑
+        </button>
+      </div>
+
+      <div class="settings-list">
+        <!-- Setting 1: Indent (2 / 4 / Tab, default 4) -->
+        <div class="settings-card">
+          <div class="settings-card-left">
+            <div class="settings-card-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M8 12h12M8 18h8"/></svg>
+            </div>
+            <div class="settings-card-text">
+              <span class="settings-card-title">格式化缩进</span>
+              <span class="settings-card-desc">控制「格式化」、去转义、排序及 Tab 键插入的缩进宽度（默认 4 格）</span>
+            </div>
+          </div>
+          <div class="segmented" role="group" aria-label="格式化缩进设置">
+            <button class="seg-btn indent-opt" data-indent="2" type="button">2 格</button>
+            <button class="seg-btn indent-opt active" data-indent="4" type="button">4 格</button>
+            <button class="seg-btn indent-opt" data-indent="tab" type="button">Tab</button>
+          </div>
+        </div>
+
+        <!-- Setting 2: Word Wrap -->
+        <div class="settings-card">
+          <div class="settings-card-left">
+            <div class="settings-card-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            </div>
+            <div class="settings-card-text">
+              <span class="settings-card-title">源码视图自动换行</span>
+              <span class="settings-card-desc">超长字符串或压缩后的单行 JSON 自动折行显示，减少横向滚动</span>
+            </div>
+          </div>
+          <label class="win-toggle-wrap">
+            <span id="lblWrapToggle" class="win-toggle-label">关</span>
+            <button id="toggleWordWrap" class="win-toggle" type="button" role="switch" aria-checked="false" aria-label="源码视图自动换行"></button>
+          </label>
+        </div>
+
+        <!-- Setting 3: Show Output Preview Drawer on Copy -->
+        <div class="settings-card">
+          <div class="settings-card-left">
+            <div class="settings-card-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18"/></svg>
+            </div>
+            <div class="settings-card-text">
+              <span class="settings-card-title">压缩 / 转义复制后展开预览抽屉</span>
+              <span class="settings-card-desc">在保留编辑区原 JSON5 注释的同时，底部展开只读结果条便于二次核对</span>
+            </div>
+          </div>
+          <label class="win-toggle-wrap">
+            <span id="lblDrawerToggle" class="win-toggle-label">开</span>
+            <button id="toggleShowDrawer" class="win-toggle" type="button" role="switch" aria-checked="true" aria-label="压缩或转义复制后展开预览抽屉"></button>
+          </label>
+        </div>
+
+        <!-- Setting 4: Auto Sort Keys on Format -->
+        <div class="settings-card">
+          <div class="settings-card-left">
+            <div class="settings-card-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5h10M11 9h7M11 13h4"/><path d="M3 17l3 3 3-3M6 18V4"/></svg>
+            </div>
+            <div class="settings-card-text">
+              <span class="settings-card-title">格式化时自动按键名排序</span>
+              <span class="settings-card-desc">点击「格式化」时递归将对象键按字母序排列，便于 Diff 对比</span>
+            </div>
+          </div>
+          <label class="win-toggle-wrap">
+            <span id="lblSortToggle" class="win-toggle-label">关</span>
+            <button id="toggleAutoSort" class="win-toggle" type="button" role="switch" aria-checked="false" aria-label="格式化时自动按键名排序"></button>
+          </label>
+        </div>
+
+        <!-- Shortcuts Summary Card -->
+        <div class="settings-card">
+          <div class="settings-card-left">
+            <div class="settings-card-icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+            </div>
+            <div class="settings-card-text">
+              <span class="settings-card-title">插件内快捷键</span>
+              <span class="settings-card-desc">聚焦窗口时可直接通过键盘触发高频操作</span>
+            </div>
+          </div>
+          <div class="kbd-row">
+            <span class="kbd-cap">Ctrl+Shift+F 格式化</span>
+            <span class="kbd-cap">Ctrl+Shift+M 压缩</span>
+            <span class="kbd-cap">Ctrl+Shift+E 转义</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="lukit-sdk.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
