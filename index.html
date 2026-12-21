@@ -150,21 +150,6 @@
         </div>
       </div>
 
-      <!-- Non-destructive Transform Preview Drawer -->
-      <div id="outputDrawer" class="output-drawer">
-        <div class="output-drawer-head">
-          <span class="output-drawer-title">
-            <span id="outputDrawerTitle">压缩结果（已复制，原文注释已保留）</span>
-          </span>
-          <div class="output-drawer-actions">
-            <button id="btnApplyOutput" class="mini-chip-btn" type="button">替换至编辑区</button>
-            <button id="btnRecopyOutput" class="mini-chip-btn active" type="button">再次复制</button>
-            <button id="btnCloseOutput" class="mini-chip-btn" type="button">收起</button>
-          </div>
-        </div>
-        <div id="outputDrawerCode" class="output-drawer-code"></div>
-      </div>
-
       <!-- Bottom Status Bar -->
       <footer class="status-bar">
         <div class="status-left">
@@ -185,7 +170,7 @@
       <div class="settings-top-bar">
         <div class="settings-title-block">
           <h2 class="settings-title">插件设置</h2>
-          <p class="settings-subtitle">配置格式化缩进、编辑区显示与复制反馈行为（外观跟随宿主 Lukit）</p>
+          <p class="settings-subtitle">配置格式化缩进与编辑区显示行为（外观跟随宿主 Lukit）</p>
         </div>
         <button id="btnBackFromSettings" class="f-btn" type="button">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -226,23 +211,6 @@
           <label class="win-toggle-wrap">
             <span id="lblWrapToggle" class="win-toggle-label">关</span>
             <button id="toggleWordWrap" class="win-toggle" type="button" role="switch" aria-checked="false" aria-label="源码视图自动换行"></button>
-          </label>
-        </div>
-
-        <!-- Setting 3: Show Output Preview Drawer on Copy -->
-        <div class="settings-card">
-          <div class="settings-card-left">
-            <div class="settings-card-icon">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15h18"/></svg>
-            </div>
-            <div class="settings-card-text">
-              <span class="settings-card-title">压缩 / 转义复制后展开预览抽屉</span>
-              <span class="settings-card-desc">在保留编辑区原 JSON5 注释的同时，底部展开只读结果条便于二次核对</span>
-            </div>
-          </div>
-          <label class="win-toggle-wrap">
-            <span id="lblDrawerToggle" class="win-toggle-label">开</span>
-            <button id="toggleShowDrawer" class="win-toggle" type="button" role="switch" aria-checked="true" aria-label="压缩或转义复制后展开预览抽屉"></button>
           </label>
         </div>
 
