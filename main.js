@@ -14,10 +14,70 @@
   /* ------------------------------------------------------------
    * 0. Lukit SDK Initialization & Host Bridge
    * ------------------------------------------------------------ */
+  // Track active Lukit feature entry BEFORE LukitSDK registers its message listener,
+  // so any featureCode carried on lukit:input / lukit:feature / lukit:route updates
+  // activeFeatureCode before handleHostInput() runs.
+  let activeFeatureCode = "json-editor";
+  let onFeatureCodeChanged = null;
+
+  function setActiveFeatureCode(code) {
+    const normalized = typeof code === "string" && code.trim() ? code.trim() : "json-editor";
+    if (normalized !== activeFeatureCode) {
+      activeFeatureCode = normalized;
+      if (typeof onFeatureCodeChanged === "function") {
+        onFeatureCodeChanged(activeFeatureCode);
+      }
+    }
+  }
+
+  function isJavaToJsonEntry() {
+    return activeFeatureCode === "java-to-json";
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("message", (event) => {
+      const msg = event && event.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "lukit:feature" || msg.type === "lukit:session") {
+        const fc = msg.featureCode || msg.code;
+        if (typeof fc === "string" && fc.trim()) setActiveFeatureCode(fc);
+        return;
+      }
+      if (msg.type === "lukit:input" && typeof msg.featureCode === "string" && msg.featureCode.trim()) {
+        setActiveFeatureCode(msg.featureCode);
+        return;
+      }
+      if (msg.type === "lukit:route") {
+        if (msg.params && typeof msg.params.featureCode === "string" && msg.params.featureCode.trim()) {
+          setActiveFeatureCode(msg.params.featureCode);
+        } else if (msg.route === "java-to-json" || msg.route === "json-editor") {
+          setActiveFeatureCode(msg.route);
+        }
+      }
+    });
+  }
+
   const lukit =
     window.LukitSDK && typeof window.LukitSDK.createClient === "function"
       ? window.LukitSDK.createClient({ defaultTimeoutMs: 10000, bindEscapeKey: false })
       : null;
+
+  (function detectInitialFeatureCode() {
+    try {
+      if (lukit && typeof lukit.getWindowContext === "function") {
+        const ctx = lukit.getWindowContext();
+        if (ctx && typeof ctx.featureCode === "string" && ctx.featureCode.trim()) {
+          setActiveFeatureCode(ctx.featureCode);
+          return;
+        }
+      }
+    } catch (_) {}
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const q = params.get("feature") || params.get("featureCode");
+      if (q && q.trim()) setActiveFeatureCode(q);
+    } catch (_) {}
+  })();
 
   function applyThemePayload(msg) {
     if (!msg || typeof msg !== "object") return;
@@ -1663,7 +1723,22 @@
     } catch (_) {}
   }
 
-  function handleHostInput(rawValue) {
+  function updatePlaceholderForFeature() {
+    if (!el || !el.editorTextarea) return;
+    el.editorTextarea.placeholder = isJavaToJsonEntry()
+      ? "当前为「Java转Json」入口：粘贴 Java toString() 自动转换，或直接编辑 JSON / JSON5..."
+      : "在此粘贴或输入 JSON / JSON5（支持注释与尾逗号）...";
+  }
+
+  onFeatureCodeChanged = () => {
+    state.lastLoadedHostPayload = "";
+    updatePlaceholderForFeature();
+  };
+
+  function handleHostInput(rawValue, featureOverride) {
+    if (typeof featureOverride === "string" && featureOverride.trim()) {
+      setActiveFeatureCode(featureOverride);
+    }
     const val = typeof rawValue === "string" ? rawValue : "";
     if (!val.trim()) {
       state.searchQuery = "";
@@ -1674,13 +1749,31 @@
     }
 
     const trimmed = val.trim();
+    const javaEntry = isJavaToJsonEntry();
     const isJsonCandidate = looksLikeJsonPayload(val);
-    const isJavaCandidate = looksLikeJavaToString(val);
+    const isJavaCandidate = javaEntry && looksLikeJavaToString(val);
 
     if (isJsonCandidate || isJavaCandidate) {
       if (val === state.lastLoadedHostPayload) return;
 
-      // 1. Try JSON / JSON5 (and escaped JSON string) first
+      // 1. Java转Json entry: convert Java toString() -> formatted JSON
+      if (javaEntry && isJavaCandidate) {
+        try {
+          const parsedJava = parseJavaToString(trimmed);
+          state.lastLoadedHostPayload = val;
+          if (state.settingsOpen) setSettingsOpen(false);
+          state.searchQuery = "";
+          const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsedJava) : parsedJava;
+          setEditorText(JSON.stringify(targetVal, null, state.indent));
+          requestClearHostInput();
+          showToast("已将 Java toString 转为 JSON 并按 " + indentLabel(state.indent) + " 格式化");
+          return;
+        } catch (_) {
+          // If it happens to be valid JSON entered under Java转Json, fall through to JSON5 below
+        }
+      }
+
+      // 2. Standard JSON / JSON5 (and escaped JSON string)
       if (isJsonCandidate) {
         try {
           let parsed = parseJSON5(trimmed).value;
@@ -1699,25 +1792,19 @@
             return;
           }
         } catch (_) {}
+
+        // Invalid JSON (including Java toString like [Item(id=1, name=A)] opened via Json编辑器):
+        // load raw text directly so JSON5 syntax diagnostics are shown without auto-converting.
+        state.lastLoadedHostPayload = val;
+        if (state.settingsOpen) setSettingsOpen(false);
+        state.searchQuery = "";
+        setEditorText(val);
+        requestClearHostInput();
+        return;
       }
 
-      // 2. Try Java toString() -> JSON conversion
+      // 3. Java转Json entry received malformed Java toString(): load raw text so user can inspect
       if (isJavaCandidate) {
-        try {
-          const parsedJava = parseJavaToString(trimmed);
-          state.lastLoadedHostPayload = val;
-          if (state.settingsOpen) setSettingsOpen(false);
-          state.searchQuery = "";
-          const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsedJava) : parsedJava;
-          setEditorText(JSON.stringify(targetVal, null, state.indent));
-          requestClearHostInput();
-          showToast("已将 Java toString 转为 JSON 并按 " + indentLabel(state.indent) + " 格式化");
-          return;
-        } catch (_) {}
-      }
-
-      // 3. Fallback: invalid JSON pasted from host -> load raw text so diagnostics show
-      if (isJsonCandidate) {
         state.lastLoadedHostPayload = val;
         if (state.settingsOpen) setSettingsOpen(false);
         state.searchQuery = "";
@@ -1991,12 +2078,15 @@
     setEditorText,
     setViewMode,
     setSettingsOpen,
+    setActiveFeatureCode,
+    getActiveFeatureCode: () => activeFeatureCode,
     toggleFoldAtLine,
     handleHostInput,
     doMinifyCopy,
     applyThemePayload,
   };
 
+  updatePlaceholderForFeature();
   syncSettingsUI();
   initHostTheme();
   hydrateSyncedSettings();

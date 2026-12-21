@@ -230,7 +230,7 @@ html, body {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  min-width: 214px;
+  min-width: 248px;
   padding: 6px;
   border-radius: var(--radius-card);
   background: var(--popover-bg);
@@ -253,8 +253,9 @@ html, body {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-tertiary);
-  padding: 6px 9px 4px;
-  letter-spacing: 0.02em;
+  padding: 5px 10px 3px;
+  letter-spacing: 0.03em;
+  user-select: none;
 }
 .pop-divider {
   height: 1px;
@@ -263,7 +264,7 @@ html, body {
 }
 .pop-item {
   width: 100%;
-  padding: 7px 9px;
+  padding: 7px 10px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -274,16 +275,55 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 14px;
   text-align: left;
-  transition: background var(--transition-fast);
+  white-space: nowrap;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 .pop-item:hover { background: var(--card-bg-hover); }
-.pop-item-left { display: flex; align-items: center; gap: 8px; }
+.pop-item-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pop-item-icon {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+.pop-item-title {
+  line-height: 1.25;
+}
 .pop-item-hint {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-tertiary);
   font-family: var(--font-mono);
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--layer-sub);
+}
+.pop-item-accent .pop-item-icon {
+  color: var(--accent);
+  opacity: 1;
+}
+.pop-item-accent .pop-item-hint {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.pop-item-danger {
+  color: var(--err-text);
+}
+.pop-item-danger .pop-item-icon {
+  color: var(--err-text);
+  opacity: 0.9;
+}
+.pop-item-danger .pop-item-hint {
+  color: var(--err-text);
+  background: var(--err-bg);
+}
+.pop-item-danger:hover {
+  background: var(--err-bg);
 }
 
 /* Query / JSONPath Banner */
