@@ -19,6 +19,7 @@
   // activeFeatureCode before handleHostInput() runs.
   let activeFeatureCode = "json-editor";
   let onFeatureCodeChanged = null;
+  let onPluginShown = null;
 
   function setActiveFeatureCode(code) {
     const normalized = typeof code === "string" && code.trim() ? code.trim() : "json-editor";
@@ -53,6 +54,10 @@
         } else if (msg.route === "java-to-json" || msg.route === "json-editor") {
           setActiveFeatureCode(msg.route);
         }
+        return;
+      }
+      if (msg.type === "lukit:lifecycle" && msg.state === "shown") {
+        if (typeof onPluginShown === "function") onPluginShown(msg);
       }
     });
   }
@@ -1723,6 +1728,46 @@
     } catch (_) {}
   }
 
+  function requestBlurHostInput() {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: "lukit:input-control", action: "blur" }, "*");
+      }
+    } catch (_) {}
+  }
+
+  let enterFocusTimer = null;
+  let lastNonEmptyHostInputAt = 0;
+
+  function cancelEnterFocus() {
+    if (enterFocusTimer) {
+      clearTimeout(enterFocusTimer);
+      enterFocusTimer = null;
+    }
+  }
+
+  function scheduleEnterFocus(delayMs = 60) {
+    cancelEnterFocus();
+    enterFocusTimer = setTimeout(() => {
+      enterFocusTimer = null;
+      // Only move cursor into editor when entering with empty host input
+      if (Date.now() - lastNonEmptyHostInputAt < 250) return;
+      if (state.settingsOpen || state.viewMode !== "code" || state.foldedLines.size > 0) return;
+      if (!el || !el.editorTextarea) return;
+      requestBlurHostInput();
+      try { window.focus(); } catch (_) {}
+      try {
+        el.editorTextarea.focus({ preventScroll: true });
+      } catch (_) {
+        try { el.editorTextarea.focus(); } catch (__) {}
+      }
+    }, delayMs);
+  }
+
+  onPluginShown = () => {
+    scheduleEnterFocus(60);
+  };
+
   function updatePlaceholderForFeature() {
     if (!el || !el.editorTextarea) return;
     el.editorTextarea.placeholder = isJavaToJsonEntry()
@@ -1740,6 +1785,10 @@
       setActiveFeatureCode(featureOverride);
     }
     const val = typeof rawValue === "string" ? rawValue : "";
+    if (val.trim()) {
+      lastNonEmptyHostInputAt = Date.now();
+      cancelEnterFocus();
+    }
     if (!val.trim()) {
       state.searchQuery = "";
       renderCodeView();
@@ -2091,4 +2140,5 @@
   initHostTheme();
   hydrateSyncedSettings();
   parseAndUpdate();
+  scheduleEnterFocus(60);
 })();
