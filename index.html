@@ -66,6 +66,10 @@
                 <span class="pop-item-left">移除注释</span>
                 <span class="pop-item-hint">标准 JSON</span>
               </button>
+              <button class="pop-item" id="actJavaToJson" type="button" role="menuitem">
+                <span class="pop-item-left">Java toString 转 JSON</span>
+                <span class="pop-item-hint">Java → JSON</span>
+              </button>
               <button class="pop-item" id="actUnicodeDecode" type="button" role="menuitem">
                 <span class="pop-item-left">Unicode 解码为中文</span>
                 <span class="pop-item-hint">\u → 中</span>
@@ -115,7 +119,7 @@
               spellcheck="false"
               autocomplete="off"
               autocapitalize="off"
-              placeholder="在此粘贴或输入 JSON / JSON5（支持 // 注释、/* */ 块注释与尾逗号）..."
+              placeholder="在此粘贴或输入 JSON / JSON5 / Java toString()（支持注释与尾逗号）..."
               aria-label="JSON / JSON5 编辑区"
             ></textarea>
             <div class="editor-floating-bar">

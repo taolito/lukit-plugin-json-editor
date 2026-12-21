@@ -362,6 +362,283 @@
     return { value, features: Array.from(features) };
   }
 
+
+  /* ------------------------------------------------------------
+   * 1.5 Java toString() Parser (Lombok / Record / IDEA / Commons / Map / List)
+   * ------------------------------------------------------------ */
+  function looksLikeJavaToString(text) {
+    const t = (text || "").trim();
+    if (t.length < 3) return false;
+    if (/^[A-Za-z_$][\w$.]*(?:@[0-9a-fA-F]+)?\s*\([\s\S]*=[\s\S]*\)$/.test(t)) return true;
+    if (/^[A-Za-z_$][\w$.]*(?:@[0-9a-fA-F]+)?\s*\{[\s\S]*=[\s\S]*\}$/.test(t)) return true;
+    if (/^[A-Za-z_$][\w$.]*@[0-9a-fA-F]+\[[\s\S]*=[\s\S]*\]$/.test(t)) return true;
+    if (/^\{\s*[^\{\}\[\]:,"'=\s][^\{\}\[\]:,=]*=[\s\S]*\}$/.test(t)) return true;
+    if (/^\[\s*[A-Za-z_$][\w$.]*(?:@[0-9a-fA-F]+)?\s*[\(\{][\s\S]*=[\s\S]*[\)\}][\s\S]*\]$/.test(t)) return true;
+    if (/^\[\s*\{\s*[^\{\}\[\]:,"'=\s][^\{\}\[\]:,=]*=[\s\S]*\}\s*(?:,[\s\S]*)?\]$/.test(t)) return true;
+    return false;
+  }
+
+  function parseJavaToString(source) {
+    const str = (source || "").trim();
+    const len = str.length;
+    let i = 0;
+
+    function skipWs() {
+      while (i < len && /\s/.test(str[i])) i++;
+    }
+
+    function matchClassHeader() {
+      const rest = str.slice(i);
+      const m = rest.match(/^([A-Za-z_$][\w$.]*(?:@[0-9a-fA-F]+)?)\s*([(\[{])/);
+      if (!m) return null;
+      const open = m[2];
+      // For ClassName[...], only treat as object header if it has @hex (Apache Commons) or key=val inside
+      if (open === "[") {
+        if (!m[1].includes("@")) return null;
+      }
+      return {
+        fullLen: m[0].length,
+        open,
+        close: open === "(" ? ")" : open === "{" ? "}" : "]",
+      };
+    }
+
+    function parseQuoted(quote) {
+      i++; // skip opening quote
+      let out = "";
+      while (i < len) {
+        const ch = str[i];
+        if (ch === "\\" && i + 1 < len) {
+          const next = str[i + 1];
+          if (next === "n") out += "\n";
+          else if (next === "r") out += "\r";
+          else if (next === "t") out += "\t";
+          else if (next === "\\" || next === "'" || next === '"') out += next;
+          else out += "\\" + next;
+          i += 2;
+          continue;
+        }
+        if (ch === quote) {
+          i++;
+          return out;
+        }
+        out += ch;
+        i++;
+      }
+      return out;
+    }
+
+    function coerceScalar(raw) {
+      const s = raw.trim();
+      if (s === "") return "";
+      if (s === "null") return null;
+      if (s === "true") return true;
+      if (s === "false") return false;
+      // Preserve leading-zero strings like "00123" or "0138..."
+      if (/^-?0\d+$/.test(s)) return s;
+      // Safe integer check (preserve 16+ digit Snowflake IDs as strings)
+      if (/^-?(?:0|[1-9]\d*)$/.test(s)) {
+        const n = Number(s);
+        if (Number.isSafeInteger(n) && String(n) === s) return n;
+        return s;
+      }
+      if (/^-?(?:0|[1-9]\d*)\.\d+(?:[eE][+-]?\d+)?$/.test(s)) {
+        const n = Number(s);
+        if (Number.isFinite(n)) return n;
+      }
+      return s;
+    }
+
+    function parseKey(closeChar) {
+      skipWs();
+      if (str[i] === '"' || str[i] === "'") {
+        const q = parseQuoted(str[i]);
+        skipWs();
+        return q;
+      }
+      const start = i;
+      while (i < len && str[i] !== "=" && str[i] !== closeChar && str[i] !== ",") {
+        i++;
+      }
+      return str.slice(start, i).trim();
+    }
+
+    function parseObjectBody(closeChar) {
+      const obj = {};
+      skipWs();
+      if (str[i] === closeChar) {
+        i++;
+        return obj;
+      }
+      while (i < len) {
+        skipWs();
+        if (str[i] === closeChar) {
+          i++;
+          return obj;
+        }
+        const key = parseKey(closeChar);
+        skipWs();
+        if (str[i] !== "=") {
+          throw new Error("Java toString 缺少 '=' 分隔符（位置 " + i + "）");
+        }
+        i++; // skip '='
+        const val = parseValue(closeChar);
+        if (key !== "") obj[key] = val;
+        skipWs();
+        if (str[i] === ",") {
+          i++;
+          continue;
+        }
+        if (str[i] === closeChar) {
+          i++;
+          return obj;
+        }
+        throw new Error("Java toString 缺少 ',' 或 '" + closeChar + "'（位置 " + i + "）");
+      }
+      throw new Error("Java toString 对象未闭合，缺少 '" + closeChar + "'");
+    }
+
+    function parseArrayBody() {
+      const arr = [];
+      skipWs();
+      if (str[i] === "]") {
+        i++;
+        return arr;
+      }
+      while (i < len) {
+        skipWs();
+        if (str[i] === "]") {
+          i++;
+          return arr;
+        }
+        arr.push(parseValue("]"));
+        skipWs();
+        if (str[i] === ",") {
+          i++;
+          continue;
+        }
+        if (str[i] === "]") {
+          i++;
+          return arr;
+        }
+        throw new Error("Java toString 数组缺少 ',' 或 ']'（位置 " + i + "）");
+      }
+      throw new Error("Java toString 数组未闭合，缺少 ']'");
+    }
+
+    function looksLikeMapAtCurrent() {
+      if (str[i] !== "{") return false;
+      let j = i + 1;
+      while (j < len && /\s/.test(str[j])) j++;
+      if (str[j] === "}") return true;
+      if (str[j] === '"' || str[j] === "'") {
+        const q = str[j++];
+        while (j < len && str[j] !== q) {
+          if (str[j] === "\\") j += 2;
+          else j++;
+        }
+        if (j < len) j++;
+        while (j < len && /\s/.test(str[j])) j++;
+        return str[j] === "=";
+      }
+      while (j < len && !/[{}\[\],=:]/.test(str[j])) j++;
+      return str[j] === "=";
+    }
+
+    function parseValue(stopChar) {
+      skipWs();
+      if (i >= len || str[i] === "," || str[i] === stopChar) return "";
+
+      if (str[i] === '"' || str[i] === "'") {
+        const save = i;
+        const val = parseQuoted(str[i]);
+        skipWs();
+        if (i >= len || str[i] === "," || str[i] === stopChar) return val;
+        i = save;
+      }
+
+      if (str[i] === "[") {
+        i++;
+        return parseArrayBody();
+      }
+
+      if (str[i] === "{") {
+        if (looksLikeMapAtCurrent()) {
+          i++;
+          return parseObjectBody("}");
+        }
+        // Embedded standard JSON object inside a Java field
+        const start = i;
+        let depth = 0;
+        let inQ = null;
+        while (i < len) {
+          const ch = str[i];
+          if (inQ) {
+            if (ch === "\\") { i += 2; continue; }
+            if (ch === inQ) inQ = null;
+          } else {
+            if (ch === '"' || ch === "'") inQ = ch;
+            else if (ch === "{") depth++;
+            else if (ch === "}") {
+              depth--;
+              if (depth === 0) { i++; break; }
+            }
+          }
+          i++;
+        }
+        const slice = str.slice(start, i);
+        try {
+          return parseJSON5(slice).value;
+        } catch (_) {
+          return slice;
+        }
+      }
+
+      const header = matchClassHeader();
+      if (header) {
+        const save = i;
+        i += header.fullLen;
+        try {
+          return parseObjectBody(header.close);
+        } catch (_) {
+          i = save;
+        }
+      }
+
+      // Unquoted scalar (supports spaces, dates, URLs with =, nested parens like "foo (bar)")
+      const start = i;
+      let parenDepth = 0;
+      let bracketDepth = 0;
+      let braceDepth = 0;
+      while (i < len) {
+        const ch = str[i];
+        if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+          if (ch === "," || ch === stopChar) break;
+        }
+        if (ch === "(") parenDepth++;
+        else if (ch === ")" && parenDepth > 0) parenDepth--;
+        else if (ch === "[") bracketDepth++;
+        else if (ch === "]" && bracketDepth > 0) bracketDepth--;
+        else if (ch === "{") braceDepth++;
+        else if (ch === "}" && braceDepth > 0) braceDepth--;
+        i++;
+      }
+      return coerceScalar(str.slice(start, i));
+    }
+
+    skipWs();
+    if (len === 0) throw new Error("输入为空");
+    const result = parseValue("");
+    skipWs();
+    if (i < len) {
+      throw new Error("解析完成后存在多余字符: " + str.slice(i, i + 16));
+    }
+    if (result === null || typeof result !== "object") {
+      throw new Error("未识别为有效的 Java toString 对象或集合");
+    }
+    return result;
+  }
+
   /* ------------------------------------------------------------
    * 2. Code Folding Range Scanner (String & Comment Aware)
    * ------------------------------------------------------------ */
@@ -783,6 +1060,7 @@
     moreMenu: document.getElementById("moreMenu"),
     actSortKeys: document.getElementById("actSortKeys"),
     actToStrict: document.getElementById("actToStrict"),
+    actJavaToJson: document.getElementById("actJavaToJson"),
     actUnicodeDecode: document.getElementById("actUnicodeDecode"),
     actUnicodeEncode: document.getElementById("actUnicodeEncode"),
     actPasteClipboard: document.getElementById("actPasteClipboard"),
@@ -1307,6 +1585,22 @@
     showToast("已递归按键名 A → Z 排序");
   }
 
+  function doJavaToJson() {
+    const trimmed = state.rawText.trim();
+    if (!trimmed) {
+      showToast("当前编辑器为空", true);
+      return;
+    }
+    try {
+      const parsed = parseJavaToString(trimmed);
+      const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsed) : parsed;
+      setEditorText(JSON.stringify(targetVal, null, state.indent));
+      showToast("已将 Java toString 转为 JSON（" + indentLabel(state.indent) + "）");
+    } catch (err) {
+      showToast("无法识别为 Java toString：" + (err && err.message ? err.message : "格式不支持"), true);
+    }
+  }
+
   function doToStrictJSON() {
     if (!state.parsedOk) {
       showToast("存在语法错误，无法转换", true);
@@ -1378,30 +1672,61 @@
       renderQueryBanner();
       return;
     }
-    if (looksLikeJsonPayload(val)) {
+
+    const trimmed = val.trim();
+    const isJsonCandidate = looksLikeJsonPayload(val);
+    const isJavaCandidate = looksLikeJavaToString(val);
+
+    if (isJsonCandidate || isJavaCandidate) {
       if (val === state.lastLoadedHostPayload) return;
-      state.lastLoadedHostPayload = val;
-      if (state.settingsOpen) setSettingsOpen(false);
-      state.searchQuery = "";
-      let formatted = val;
-      let didFormat = false;
-      try {
-        let parsed = parseJSON5(val.trim()).value;
-        if (typeof parsed === "string") {
-          const inner = parseJSON5(parsed.trim()).value;
-          if (inner && typeof inner === "object") parsed = inner;
-        }
-        const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsed) : parsed;
-        formatted = JSON.stringify(targetVal, null, state.indent);
-        didFormat = true;
-      } catch (_) {}
-      setEditorText(formatted);
-      requestClearHostInput();
-      if (didFormat) {
-        showToast("已从输入框导入并按 " + indentLabel(state.indent) + " 格式化");
+
+      // 1. Try JSON / JSON5 (and escaped JSON string) first
+      if (isJsonCandidate) {
+        try {
+          let parsed = parseJSON5(trimmed).value;
+          if (typeof parsed === "string") {
+            const inner = parseJSON5(parsed.trim()).value;
+            if (inner && typeof inner === "object") parsed = inner;
+          }
+          if (parsed !== null && typeof parsed === "object") {
+            state.lastLoadedHostPayload = val;
+            if (state.settingsOpen) setSettingsOpen(false);
+            state.searchQuery = "";
+            const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsed) : parsed;
+            setEditorText(JSON.stringify(targetVal, null, state.indent));
+            requestClearHostInput();
+            showToast("已从输入框导入并按 " + indentLabel(state.indent) + " 格式化");
+            return;
+          }
+        } catch (_) {}
       }
-      return;
+
+      // 2. Try Java toString() -> JSON conversion
+      if (isJavaCandidate) {
+        try {
+          const parsedJava = parseJavaToString(trimmed);
+          state.lastLoadedHostPayload = val;
+          if (state.settingsOpen) setSettingsOpen(false);
+          state.searchQuery = "";
+          const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsedJava) : parsedJava;
+          setEditorText(JSON.stringify(targetVal, null, state.indent));
+          requestClearHostInput();
+          showToast("已将 Java toString 转为 JSON 并按 " + indentLabel(state.indent) + " 格式化");
+          return;
+        } catch (_) {}
+      }
+
+      // 3. Fallback: invalid JSON pasted from host -> load raw text so diagnostics show
+      if (isJsonCandidate) {
+        state.lastLoadedHostPayload = val;
+        if (state.settingsOpen) setSettingsOpen(false);
+        state.searchQuery = "";
+        setEditorText(val);
+        requestClearHostInput();
+        return;
+      }
     }
+
     if (state.settingsOpen) setSettingsOpen(false);
     state.searchQuery = val;
     renderCodeView();
@@ -1539,6 +1864,7 @@
 
   el.actSortKeys.addEventListener("click", () => { closePopover(); doSortKeys(); });
   el.actToStrict.addEventListener("click", () => { closePopover(); doToStrictJSON(); });
+  el.actJavaToJson.addEventListener("click", () => { closePopover(); doJavaToJson(); });
   el.actUnicodeDecode.addEventListener("click", () => { closePopover(); doUnicodeDecode(); });
   el.actUnicodeEncode.addEventListener("click", () => { closePopover(); doUnicodeEncode(); });
   el.actPasteClipboard.addEventListener("click", async () => {
