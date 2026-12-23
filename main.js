@@ -1158,18 +1158,7 @@
     statBytes: document.getElementById("statBytes"),
     statNodes: document.getElementById("statNodes"),
     statCursor: document.getElementById("statCursor"),
-    toast: document.getElementById("toast"),
-    toastText: document.getElementById("toastText"),
   };
-
-  let toastTimer = null;
-  function showToast(msg, isError = false) {
-    el.toastText.textContent = msg;
-    el.toast.classList.toggle("is-err", isError);
-    el.toast.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.toast.classList.remove("show"), 2200);
-  }
 
   function flashButtonCopied(btn, label) {
     const original = btn.innerHTML;
@@ -1418,7 +1407,6 @@
       ev.stopPropagation();
       const serialized = typeof value === "string" ? value : JSON.stringify(value, null, state.indent);
       await writeClipboard(serialized);
-      showToast("已复制节点 " + path);
     });
     row.appendChild(copyBtn);
 
@@ -1578,43 +1566,31 @@
    * ------------------------------------------------------------ */
   function doFormat() {
     if (!state.parsedOk) {
-      showToast("存在语法错误，无法格式化", true);
       return;
     }
     const targetVal = state.autoSortOnFormat ? sortKeysDeep(state.parsedValue) : state.parsedValue;
     setEditorText(JSON.stringify(targetVal, null, state.indent));
-    showToast("已按 " + indentLabel(state.indent) + (state.autoSortOnFormat ? " 格式化并排序" : " 格式化为标准 JSON"));
   }
 
   async function doMinifyCopy() {
-    if (!state.parsedOk) {
-      showToast("存在语法错误，无法压缩", true);
-      return;
-    }
+    if (!state.parsedOk) return;
     const minified = JSON.stringify(state.parsedValue);
     await writeClipboard(minified);
-    const origB = byteLength(state.rawText);
-    const minB = byteLength(minified);
-    const pct = origB > 0 ? Math.max(0, Math.round((1 - minB / origB) * 100)) : 0;
     flashButtonCopied(el.btnMinifyCopy, "已压缩复制");
-    showToast("已压缩并复制 · " + formatBytes(minB) + (pct > 0 ? "（节省 " + pct + "%）" : ""));
   }
 
   async function doEscapeCopy() {
     if (!state.parsedOk) {
-      showToast("存在语法错误，无法转义", true);
       return;
     }
     const escaped = JSON.stringify(JSON.stringify(state.parsedValue));
     await writeClipboard(escaped);
     flashButtonCopied(el.btnEscapeCopy, "已转义复制");
-    showToast("已转义并复制（共 " + escaped.length + " 字符）");
   }
 
   function doUnescape() {
     const trimmed = state.rawText.trim();
     if (!trimmed) {
-      showToast("当前编辑器为空", true);
       return;
     }
     try {
@@ -1625,74 +1601,59 @@
         candidate = JSON.parse('"' + candidate.replace(/"/g, '\\"').replace(/\\\\"/g, '\\"') + '"');
       }
       if (typeof candidate !== "string") {
-        showToast("当前内容不是转义字符串", true);
         return;
       }
       try {
         const inner = parseJSON5(candidate);
         setEditorText(JSON.stringify(inner.value, null, state.indent));
-        showToast("已去转义并按 " + indentLabel(state.indent) + " 格式化");
       } catch (_) {
         setEditorText(candidate);
-        showToast("已完成字符串去转义");
       }
     } catch (_) {
-      showToast("无法识别为有效的转义字符串", true);
     }
   }
 
   function doSortKeys() {
     if (!state.parsedOk) {
-      showToast("存在语法错误，无法排序", true);
       return;
     }
     setEditorText(JSON.stringify(sortKeysDeep(state.parsedValue), null, state.indent));
-    showToast("已递归按键名 A → Z 排序");
   }
 
   function doJavaToJson() {
     const trimmed = state.rawText.trim();
     if (!trimmed) {
-      showToast("当前编辑器为空", true);
       return;
     }
     try {
       const parsed = parseJavaToString(trimmed);
       const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsed) : parsed;
       setEditorText(JSON.stringify(targetVal, null, state.indent));
-      showToast("已将 Java toString 转为 JSON（" + indentLabel(state.indent) + "）");
     } catch (err) {
-      showToast("无法识别为 Java toString：" + (err && err.message ? err.message : "格式不支持"), true);
     }
   }
 
   function doToStrictJSON() {
     if (!state.parsedOk) {
-      showToast("存在语法错误，无法转换", true);
       return;
     }
     setEditorText(JSON.stringify(state.parsedValue, null, state.indent));
-    showToast("已移除注释并转为标准 JSON");
   }
 
   function doUnicodeDecode() {
     const decoded = decodeUnicodeEscapes(state.rawText);
     if (decoded === state.rawText) {
-      showToast("未检测到 \\uXXXX 转义序列");
       return;
     }
     setEditorText(decoded);
-    showToast("已将 Unicode 解码为中文");
   }
 
   function doUnicodeEncode() {
     const encoded = encodeUnicodeNonAscii(state.rawText);
     if (encoded === state.rawText) {
-      showToast("未检测到非 ASCII 中文字符");
       return;
     }
     setEditorText(encoded);
-    showToast("已将中文编码为 \\uXXXX");
   }
 
   function setViewMode(mode) {
@@ -1815,7 +1776,6 @@
           const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsedJava) : parsedJava;
           setEditorText(JSON.stringify(targetVal, null, state.indent));
           requestClearHostInput();
-          showToast("已将 Java toString 转为 JSON 并按 " + indentLabel(state.indent) + " 格式化");
           return;
         } catch (_) {
           // If it happens to be valid JSON entered under Java转Json, fall through to JSON5 below
@@ -1837,7 +1797,6 @@
             const targetVal = state.autoSortOnFormat ? sortKeysDeep(parsed) : parsed;
             setEditorText(JSON.stringify(targetVal, null, state.indent));
             requestClearHostInput();
-            showToast("已从输入框导入并按 " + indentLabel(state.indent) + " 格式化");
             return;
           }
         } catch (_) {}
@@ -1907,7 +1866,6 @@
       state.foldedLines.clear();
       renderCodeView();
       el.editorTextarea.focus();
-      showToast("已展开折叠节点，进入直接编辑");
     }
   });
 
@@ -1919,7 +1877,6 @@
     }
     const allStarts = Array.from(state.foldRanges.keys()).sort((a, b) => a - b);
     if (allStarts.length === 0) {
-      showToast("当前源码中没有可折叠的多行对象或数组");
       return;
     }
     const nested = allStarts.filter((ln) => ln > 1);
@@ -1947,7 +1904,6 @@
   el.btnCopyQueryResult.addEventListener("click", async () => {
     if (!lastQueryExtractedText) return;
     await writeClipboard(lastQueryExtractedText);
-    showToast("已复制 JSONPath 提取结果");
   });
 
   el.btnOpenSettings.addEventListener("click", () => setSettingsOpen(true));
@@ -1963,7 +1919,6 @@
       if (state.parsedOk && state.json5Features.length === 0) {
         setEditorText(JSON.stringify(state.parsedValue, null, state.indent));
       }
-      showToast("默认缩进已设为 " + indentLabel(state.indent));
     });
   });
 
@@ -2007,17 +1962,14 @@
     closePopover();
     const txt = await readClipboard();
     if (!txt) {
-      showToast("剪贴板中没有文本内容", true);
       return;
     }
     setEditorText(txt);
-    showToast("已粘贴剪贴板内容");
   });
   el.actClear.addEventListener("click", () => {
     closePopover();
     setEditorText("");
     el.editorTextarea.focus();
-    showToast("已清空编辑器");
   });
 
   el.btnToggleWrap.addEventListener("click", () => {
@@ -2029,7 +1981,6 @@
   el.btnCopyRaw.addEventListener("click", async () => {
     if (!state.rawText) return;
     await writeClipboard(state.rawText);
-    showToast("已复制当前编辑器内容");
   });
 
   el.btnJumpError.addEventListener("click", () => {
@@ -2049,7 +2000,6 @@
 
   el.btnCopyPath.addEventListener("click", async () => {
     await writeClipboard(state.selectedPath || "$");
-    showToast("已复制路径：" + (state.selectedPath || "$"));
   });
 
   el.btnCopyNode.addEventListener("click", async () => {
@@ -2057,7 +2007,6 @@
     const val = state.selectedValue !== undefined ? state.selectedValue : state.parsedValue;
     const txt = typeof val === "string" ? val : JSON.stringify(val, null, state.indent);
     await writeClipboard(txt);
-    showToast("已复制节点值");
   });
 
   el.btnExpandAll.addEventListener("click", () => {
