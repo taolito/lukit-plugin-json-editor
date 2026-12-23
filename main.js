@@ -14,9 +14,7 @@
   /* ------------------------------------------------------------
    * 0. Lukit SDK Initialization & Host Bridge
    * ------------------------------------------------------------ */
-  // Track active Lukit feature entry BEFORE LukitSDK registers its message listener,
-  // so any featureCode carried on lukit:input / lukit:feature / lukit:route updates
-  // activeFeatureCode before handleHostInput() runs.
+  // Track active Lukit feature entry via Protocol v2 SDK events (onEnter / onInput / onRouteChange / onLifecycle)
   let activeFeatureCode = "json-editor";
   let onFeatureCodeChanged = null;
   let onPluginShown = null;
@@ -33,33 +31,6 @@
 
   function isJavaToJsonEntry() {
     return activeFeatureCode === "java-to-json";
-  }
-
-  if (typeof window.addEventListener === "function") {
-    window.addEventListener("message", (event) => {
-      const msg = event && event.data;
-      if (!msg || typeof msg !== "object") return;
-      if (msg.type === "lukit:feature" || msg.type === "lukit:session") {
-        const fc = msg.featureCode || msg.code;
-        if (typeof fc === "string" && fc.trim()) setActiveFeatureCode(fc);
-        return;
-      }
-      if (msg.type === "lukit:input" && typeof msg.featureCode === "string" && msg.featureCode.trim()) {
-        setActiveFeatureCode(msg.featureCode);
-        return;
-      }
-      if (msg.type === "lukit:route") {
-        if (msg.params && typeof msg.params.featureCode === "string" && msg.params.featureCode.trim()) {
-          setActiveFeatureCode(msg.params.featureCode);
-        } else if (msg.route === "java-to-json" || msg.route === "json-editor") {
-          setActiveFeatureCode(msg.route);
-        }
-        return;
-      }
-      if (msg.type === "lukit:lifecycle" && msg.state === "shown") {
-        if (typeof onPluginShown === "function") onPluginShown(msg);
-      }
-    });
   }
 
   const lukit =
@@ -1683,16 +1654,16 @@
 
   function requestClearHostInput() {
     try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "lukit:set-input", value: "" }, "*");
+      if (lukit && lukit.input && typeof lukit.input.set === "function") {
+        lukit.input.set("");
       }
     } catch (_) {}
   }
 
   function requestBlurHostInput() {
     try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: "lukit:input-control", action: "blur" }, "*");
+      if (lukit && lukit.input && typeof lukit.input.blur === "function") {
+        lukit.input.blur();
       }
     } catch (_) {}
   }
@@ -2061,12 +2032,42 @@
    * 11. Lukit Route & Input Subscriptions + Boot
    * ------------------------------------------------------------ */
   if (lukit) {
-    lukit.onInput((value) => handleHostInput(value));
-    lukit.onRouteChange((ev) => {
+    lukit.onEnter((ev) => {
+      if (ev && ev.theme) applyThemePayload(ev.theme);
+      if (ev && typeof ev.featureCode === "string" && ev.featureCode.trim()) {
+        setActiveFeatureCode(ev.featureCode);
+      }
       if (ev && (ev.route === "settings" || ev.pageId === "settings")) {
         setSettingsOpen(true);
       } else {
         setSettingsOpen(false);
+      }
+      if (ev && ev.input && typeof ev.input.value === "string" && ev.input.value.trim()) {
+        handleHostInput(ev.input.value, ev.featureCode);
+      } else if (ev && ev.attachment && ev.attachment.kind === "text" && typeof ev.attachment.text === "string" && ev.attachment.text.trim()) {
+        handleHostInput(ev.attachment.text, ev.featureCode);
+      } else {
+        scheduleEnterFocus(60);
+      }
+    });
+    lukit.onInput((value, meta) => {
+      handleHostInput(value, meta && typeof meta.featureCode === "string" ? meta.featureCode : undefined);
+    });
+    lukit.onRouteChange((ev) => {
+      if (ev && ev.params && typeof ev.params.featureCode === "string" && ev.params.featureCode.trim()) {
+        setActiveFeatureCode(ev.params.featureCode);
+      } else if (ev && (ev.route === "java-to-json" || ev.route === "json-editor")) {
+        setActiveFeatureCode(ev.route);
+      }
+      if (ev && (ev.route === "settings" || ev.pageId === "settings")) {
+        setSettingsOpen(true);
+      } else {
+        setSettingsOpen(false);
+      }
+    });
+    lukit.onLifecycle((ev) => {
+      if (ev && ev.state === "shown" && typeof onPluginShown === "function") {
+        onPluginShown(ev);
       }
     });
   }

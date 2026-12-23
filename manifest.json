@@ -1,11 +1,12 @@
 {
   "id": "json-editor",
   "name": "Json编辑器",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Fluent 2 柔雾风格的 JSON / JSON5 编辑器与序列化工具，支持 Java toString 转 JSON、源码折叠、压缩复制、转义复制、去转义、移除注释、路径提取与树形浏览。",
   "author": "taolito",
   "category": "dev",
   "entry": "index.html",
+  "seedInputFromAttachment": "text",
   "icon": "icon.svg",
   "screenshots": [
     "docs/preview-main.png",
